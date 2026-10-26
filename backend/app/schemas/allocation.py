@@ -1,8 +1,8 @@
 """分配与回收的请求/响应模型。"""
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.common import UtcDatetime
 
 
 class AllocationCreate(BaseModel):
@@ -34,7 +34,7 @@ class AllocationOrderOut(BaseModel):
     template_version_id: int
     template_name: str | None = None
     allocated_by: int
-    allocated_at: datetime
+    allocated_at: UtcDatetime
     status: str
 
 

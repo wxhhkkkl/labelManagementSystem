@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.deps import AnyAdmin
 from app.core.scope import Scope
+from app.core.timeutil import as_naive_utc
 from app.services import reports
 
 router = APIRouter(prefix="/dashboard", tags=["report"])
@@ -102,8 +103,8 @@ def code_distribution(
     rows = reports.dashboard_distribution(
         db,
         scope_company_id=scope.scope_company_id,
-        created_from=created_from,
-        created_to=created_to,
+        created_from=as_naive_utc(created_from),
+        created_to=as_naive_utc(created_to),
     )
 
     aggregated = _aggregate(rows, group_by)

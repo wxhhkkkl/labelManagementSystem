@@ -1,8 +1,8 @@
 """补打、作废与任务轮询的请求/响应模型。"""
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.common import UtcDatetime
 
 
 class ReprintRequest(BaseModel):
@@ -69,4 +69,4 @@ class LedgerEntryOut(BaseModel):
     operator_id: int | None = None
     workstation_id: int | None = None
     result: str | None = None
-    occurred_at: datetime
+    occurred_at: UtcDatetime

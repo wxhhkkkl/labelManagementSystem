@@ -1,8 +1,8 @@
 """审计日志与码详情的响应模型。"""
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict
+
+from app.schemas.common import UtcDatetime
 
 
 class AuditLogOut(BaseModel):
@@ -18,7 +18,7 @@ class AuditLogOut(BaseModel):
     target_id: int | None
     ip: str | None
     result: str
-    occurred_at: datetime
+    occurred_at: UtcDatetime
 
 
 class TimelineEntryOut(BaseModel):
@@ -31,7 +31,7 @@ class TimelineEntryOut(BaseModel):
     operator_name: str | None
     workstation_name: str | None
     reason: str | None
-    occurred_at: datetime
+    occurred_at: UtcDatetime
 
 
 class CodeDetailOut(BaseModel):

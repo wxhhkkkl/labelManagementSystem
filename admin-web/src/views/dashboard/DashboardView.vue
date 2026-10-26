@@ -76,6 +76,7 @@ import {
   type DistributionRow,
   type GroupBy,
 } from '../../api/report'
+import { beijingWallTimeToUtc } from '../../utils/time'
 
 const STATES = [
   { key: 'unallocated' as const, label: '待分配', color: '#687C99' },
@@ -115,8 +116,8 @@ async function load(): Promise<void> {
   try {
     const body = await fetchDistribution({
       group_by: groupBy.value,
-      created_from: range.value?.[0],
-      created_to: range.value?.[1],
+      created_from: range.value?.[0] ? beijingWallTimeToUtc(range.value[0]) : undefined,
+      created_to: range.value?.[1] ? beijingWallTimeToUtc(range.value[1]) : undefined,
     })
     rows.value = body.rows
     totals.value = body.totals

@@ -20,6 +20,8 @@ from starlette.background import BackgroundTask
 from app.core.db import get_db
 from app.core.deps import CurrentUser, HqAdmin
 from app.core.scope import Scope
+from app.core.timeutil import as_naive_utc, to_beijing
+from app.schemas.common import UtcDatetime
 from app.schemas.reprint import LedgerEntryOut
 from app.services import reports
 
@@ -100,7 +102,7 @@ class PrintDetailItem(BaseModel):
     print_type: str
     result: str
     failure_reason: str | None
-    printed_at: datetime
+    printed_at: UtcDatetime
 
 
 @router.get("/prints", response_model=list[PrintDetailItem])
@@ -130,8 +132,8 @@ def print_details(
         workstation_id=workstation_id,
         operator_id=operator_id,
         product_id=product_id,
-        printed_from=printed_from,
-        printed_to=printed_to,
+        printed_from=as_naive_utc(printed_from),
+        printed_to=as_naive_utc(printed_to),
         limit=limit,
     )
     return [PrintDetailItem(**vars(row)) for row in rows]
@@ -179,8 +181,8 @@ def export_print_details(
         workstation_id=workstation_id,
         operator_id=operator_id,
         product_id=product_id,
-        printed_from=printed_from,
-        printed_to=printed_to,
+        printed_from=as_naive_utc(printed_from),
+        printed_to=as_naive_utc(printed_to),
         limit=100_000,
     )
 
@@ -199,7 +201,8 @@ def export_print_details(
                 "首次" if row.print_type == "first" else "补打",
                 row.result,
                 row.failure_reason or "",
-                row.printed_at.strftime("%Y-%m-%d %H:%M:%S"),
+                # 导出文件给人看，按北京时间输出，不跟接口的 UTC 约定走
+                to_beijing(row.printed_at).strftime("%Y-%m-%d %H:%M:%S"),
             ]
         )
 

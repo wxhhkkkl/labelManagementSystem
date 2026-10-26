@@ -1,8 +1,8 @@
 """组织与账号相关的请求/响应模型。"""
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.common import UtcDatetime
 
 Role = str  # hq_admin | sub_admin | operator
 
@@ -61,7 +61,7 @@ class WorkstationOut(_Base):
     company_name: str | None = None
     printer_name: str | None
     status: str
-    last_heartbeat_at: datetime | None = None
+    last_heartbeat_at: UtcDatetime | None = None
     online: bool = False
     machine_bound: bool = False
     operator_ids: list[int] = Field(default_factory=list)

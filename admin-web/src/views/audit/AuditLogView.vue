@@ -33,7 +33,7 @@
 
     <el-table v-loading="loading" :data="rows" border size="small">
       <el-table-column label="时间" width="180">
-        <template #default="{ row }">{{ formatTime(row.occurred_at) }}</template>
+        <template #default="{ row }">{{ formatBeijingTime(row.occurred_at) }}</template>
       </el-table-column>
       <el-table-column prop="action" label="操作" width="180" />
       <el-table-column label="角色" width="130">
@@ -71,6 +71,7 @@ import { onMounted, ref } from 'vue'
 
 import { ApiError } from '../../api/client'
 import { listAuditLogs, type AuditFilters, type AuditLog } from '../../api/audit'
+import { formatBeijingTime } from '../../utils/time'
 
 const pageSize = 200
 
@@ -95,11 +96,6 @@ function resultTag(result: string): 'success' | 'danger' | 'warning' {
 
 function resultLabel(result: string): string {
   return { success: '成功', denied: '被拒', failed: '失败' }[result] ?? result
-}
-
-function formatTime(value: string): string {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN')
 }
 
 async function load(): Promise<void> {

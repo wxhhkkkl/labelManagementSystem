@@ -41,7 +41,7 @@
         <el-timeline-item
           v-for="(entry, index) in detail.timeline"
           :key="index"
-          :timestamp="formatTime(entry.occurred_at)"
+          :timestamp="formatBeijingTime(entry.occurred_at)"
           placement="top"
           :type="entryColor(entry.event_type)"
         >
@@ -71,6 +71,7 @@ import { ref } from 'vue'
 
 import { ApiError } from '../../api/client'
 import { fetchCodeDetail, type CodeDetail } from '../../api/audit'
+import { formatBeijingTime } from '../../utils/time'
 
 const codeValue = ref('')
 const detail = ref<CodeDetail | null>(null)
@@ -91,11 +92,6 @@ function entryColor(eventType: string): 'primary' | 'success' | 'warning' | 'dan
   if (eventType === 'print_failed' || eventType === 'timeout_reverted') return 'warning'
   if (eventType === 'allocated' || eventType === 'reclaimed') return 'primary'
   return 'info'
-}
-
-function formatTime(value: string): string {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN')
 }
 
 async function search(): Promise<void> {

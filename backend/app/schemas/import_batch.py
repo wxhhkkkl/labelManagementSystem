@@ -1,8 +1,8 @@
 """导入批次的响应模型。"""
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.common import UtcDatetime
 
 
 class ImportBatchOut(BaseModel):
@@ -19,9 +19,9 @@ class ImportBatchOut(BaseModel):
     processed_rows: int
     success_count: int
     failure_count: int
-    started_at: datetime | None
-    finished_at: datetime | None
-    created_at: datetime
+    started_at: UtcDatetime | None
+    finished_at: UtcDatetime | None
+    created_at: UtcDatetime
 
 
 class ImportCreatedOut(BaseModel):

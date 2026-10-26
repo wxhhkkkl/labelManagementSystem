@@ -53,7 +53,7 @@
         <template #default="{ row }">{{ row.failure_reason ?? '—' }}</template>
       </el-table-column>
       <el-table-column label="打印时间" width="180">
-        <template #default="{ row }">{{ formatTime(row.printed_at) }}</template>
+        <template #default="{ row }">{{ formatBeijingTime(row.printed_at) }}</template>
       </el-table-column>
     </el-table>
 
@@ -74,6 +74,7 @@ import {
   type PrintDetail,
   type PrintDetailParams,
 } from '../../api/report'
+import { beijingWallTimeToUtc, formatBeijingTime } from '../../utils/time'
 
 const rows = ref<PrintDetail[]>([])
 const products = ref<ProductOption[]>([])
@@ -100,18 +101,13 @@ function resultLabel(result: string): string {
   )
 }
 
-function formatTime(value: string): string {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN')
-}
-
-/** 把界面上的筛选条件整理成接口参数。 */
+/** 把界面上的筛选条件整理成接口参数（时间按 UTC 发送）。 */
 function params(): PrintDetailParams {
   return {
     product_id: filters.value.product_id,
     workstation_id: filters.value.workstation_id,
-    printed_from: range.value?.[0],
-    printed_to: range.value?.[1],
+    printed_from: range.value?.[0] ? beijingWallTimeToUtc(range.value[0]) : undefined,
+    printed_to: range.value?.[1] ? beijingWallTimeToUtc(range.value[1]) : undefined,
   }
 }
 

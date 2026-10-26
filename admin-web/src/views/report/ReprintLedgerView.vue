@@ -40,7 +40,7 @@
         </template>
       </el-table-column>
       <el-table-column label="时间" width="180">
-        <template #default="{ row }">{{ formatTime(row.occurred_at) }}</template>
+        <template #default="{ row }">{{ formatBeijingTime(row.occurred_at) }}</template>
       </el-table-column>
     </el-table>
 
@@ -55,6 +55,7 @@ import { ApiError } from '../../api/client'
 import { fetchMe, type MeUser } from '../../api/auth'
 import { listLedger, type LedgerEntry } from '../../api/reprint'
 import { ledgerKindLabel, taskStatusLabel } from '../../utils/reprint'
+import { formatBeijingTime } from '../../utils/time'
 
 const entries = ref<LedgerEntry[]>([])
 const me = ref<MeUser | null>(null)
@@ -68,11 +69,6 @@ const error = ref<string | null>(null)
 const filtered = computed(() =>
   kindFilter.value ? entries.value.filter((e) => e.kind === kindFilter.value) : entries.value,
 )
-
-function formatTime(value: string): string {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN')
-}
 
 async function load(): Promise<void> {
   loading.value = true

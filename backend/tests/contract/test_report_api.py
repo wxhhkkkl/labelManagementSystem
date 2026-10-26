@@ -1,6 +1,6 @@
 """T131：报表接口契约测试（contracts/admin-api.md 报表与审计小节）。"""
 
-from datetime import timedelta
+from datetime import UTC, timedelta, timezone
 
 import pytest
 from sqlalchemy.orm import Session
@@ -80,6 +80,8 @@ class TestPrintDetailsEndpoint:
         }
         assert rows[0]["print_type"] == "first"
         assert rows[0]["result"] == "succeeded"
+        # 库里的 naive UTC 必须带 Z 输出，前端才会按 UTC 解析
+        assert rows[0]["printed_at"].endswith("Z")
 
     def test_filters_by_workstation(self, client, hq_admin, workstation, printed):
         rows = client.get(
@@ -122,6 +124,16 @@ class TestPrintDetailsEndpoint:
         past = (utcnow() - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S")
         rows = client.get(
             f"/api/v1/reports/prints?printed_to={past}", headers=auth_header(hq_admin)
+        ).json()
+        assert rows == []
+
+    def test_filters_accept_timezone_aware_values(self, client, hq_admin, printed):
+        beijing = timezone(timedelta(hours=8))
+        future = (utcnow() + timedelta(days=1)).replace(tzinfo=UTC)
+        rows = client.get(
+            "/api/v1/reports/prints",
+            params={"printed_from": future.astimezone(beijing).isoformat()},
+            headers=auth_header(hq_admin),
         ).json()
         assert rows == []
 

@@ -43,6 +43,7 @@ class TestAuditLogEndpoint:
             "result",
             "occurred_at",
         }
+        assert rows[0]["occurred_at"].endswith("Z")
 
     def test_login_is_recorded(self, client, db: Session, hq_admin, code_in_pool):
         client.post("/api/v1/auth/login", json={"username": "hq", "password": "pw123456"})
