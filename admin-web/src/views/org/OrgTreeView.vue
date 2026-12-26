@@ -17,7 +17,21 @@
       :props="{ label: 'label', children: 'children' }"
       default-expand-all
       class="tree"
-    />
+    >
+      <template #default="{ data }">
+        <span class="tree-node">
+          <span>{{ data.label }}</span>
+          <el-button
+            v-if="me?.role === 'hq_admin' && data.companyId && data.status === 'active'"
+            size="small"
+            type="danger"
+            link
+            :loading="disablingId === data.companyId"
+            @click.stop="disable(data.companyId)"
+          >停用</el-button>
+        </span>
+      </template>
+    </el-tree>
 
     <el-empty v-if="!loading && !tree.length" description="尚未建立任何公司" />
     <el-dialog v-model="dialogVisible" title="新增公司" width="min(520px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving">
@@ -35,11 +49,11 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 
 import { ApiError } from '../../api/client'
-import { createCompany, getOrgTree, type OrgTreeNode } from '../../api/org'
+import { createCompany, disableCompany, getOrgTree, type OrgTreeNode } from '../../api/org'
 import { fetchMe, type MeUser } from '../../api/auth'
 import { validateCompany, isValid, type CompanyForm, type Errors } from '../../utils/validate'
 
@@ -49,6 +63,7 @@ const error = ref<string | null>(null)
 const me = ref<MeUser | null>(null)
 const dialogVisible = ref(false)
 const saving = ref(false)
+const disablingId = ref<number | null>(null)
 const submitError = ref<string | null>(null)
 const errors = ref<Errors>({})
 const form = ref<CompanyForm>({ code: '', name: '', contact: '', region: '' })
@@ -82,9 +97,35 @@ async function submit() {
   }
 }
 
+async function disable(companyId: number) {
+  if (disablingId.value !== null) return
+  const company = nodes.value.find((item) => item.id === companyId)
+  try {
+    await ElMessageBox.confirm(
+      `确认停用「${company?.name ?? ''}」？停用后该公司不可再分配新码或执行打印，历史数据仍可查询。`,
+      '停用公司',
+      { type: 'warning', confirmButtonText: '确认停用' },
+    )
+  } catch {
+    return
+  }
+  disablingId.value = companyId
+  try {
+    await disableCompany(companyId)
+    ElMessage.success('公司已停用')
+    await load()
+  } catch (e) {
+    ElMessage.error(e instanceof ApiError ? e.body.message : '停用公司失败')
+  } finally {
+    disablingId.value = null
+  }
+}
+
 interface TreeNode {
   key: string
   label: string
+  companyId?: number
+  status?: OrgTreeNode['status']
   children?: TreeNode[]
 }
 
@@ -92,6 +133,8 @@ const tree = computed<TreeNode[]>(() =>
   nodes.value.map((company) => ({
     key: `company-${company.id}`,
     label: `${company.name}（${company.code}）${company.status === 'disabled' ? ' · 已停用' : ''}`,
+    companyId: company.id,
+    status: company.status,
     children: company.workstations.map((ws) => ({
       key: `ws-${ws.id}`,
       label: `${ws.name}（${ws.code}）· ${ws.online ? '在线' : '离线'} · ${
@@ -128,5 +171,10 @@ onMounted(async () => {
 }
 .tree {
   margin-top: 12px;
+}
+.tree-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 </style>
