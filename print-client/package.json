@@ -1,6 +1,6 @@
 {
   "name": "lms-print-client",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "打印管理系统 - 工位软件（Electron）",
   "main": "out/main/index.js",

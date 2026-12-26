@@ -38,7 +38,7 @@ import { login } from '../../api/auth'
 import { ApiError, setToken } from '../../api/client'
 
 const PRINT_CLIENT_DOWNLOAD_URL =
-  'https://maxlabelmall.oss-cn-wulanchabu.aliyuncs.com/lms/release/LMS-Print-Setup-0.1.0.exe'
+  'https://maxlabelmall.oss-cn-wulanchabu.aliyuncs.com/lms/release/LMS-Print-Setup-0.1.1.exe'
 
 const route = useRoute()
 const router = useRouter()

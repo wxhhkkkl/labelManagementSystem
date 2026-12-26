@@ -53,13 +53,16 @@ class TestDashboardEndpoint:
     def test_requires_authentication(self, client):
         assert client.get("/api/v1/dashboard/code-distribution").status_code == 401
 
-    def test_sub_admin_cannot_access_dashboard(self, client, sub_admin: User, printed):
-        assert (
-            client.get(
-                "/api/v1/dashboard/code-distribution", headers=auth_header(sub_admin)
-            ).status_code
-            == 403
+    def test_sub_admin_sees_only_own_company_dashboard(
+        self, client, sub_admin: User, hq_company, printed
+    ):
+        resp = client.get(
+            "/api/v1/dashboard/code-distribution", headers=auth_header(sub_admin)
         )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert {r["company_name"] for r in body["rows"]} <= {hq_company.name}
+        assert body["totals"]["printed"] == 2
 
 
 class TestPrintDetailsEndpoint:
