@@ -4,7 +4,11 @@
       <div class="brand"><span class="brand-mark">L</span><div>标签管理系统<small>LABEL MANAGEMENT</small></div></div>
       <div class="login-copy"><span class="login-kicker">让每一个码都有迹可循</span><h1>统一管理标签<br>连接每一次打印</h1><p>从码导入、公司分配到工位打印，<br>在一个工作空间内完成管理与追溯。</p><div class="workflow"><span>码导入</span><span>→</span><span>码分配</span><span>→</span><span>工位打印</span></div></div>
       <a class="print-download" :href="PRINT_CLIENT_DOWNLOAD_URL" target="_blank" rel="noopener noreferrer">
-        <span><strong>点击软件下载</strong><small>工位打印端 Windows 安装包</small></span>
+        <span>
+          <strong>点击软件下载</strong>
+          <small>工位打印端 Windows 安装包</small>
+          <small class="print-download-meta">当前版本 v{{ PRINT_CLIENT_VERSION }} · 更新于 {{ PRINT_CLIENT_UPDATED_AT }}</small>
+        </span>
         <span aria-hidden="true">↓</span>
       </a>
       <p class="story-footer">标签管理 · 工位协同 · 全程追溯</p>
@@ -37,8 +41,10 @@ import { useRoute, useRouter } from 'vue-router'
 import { login } from '../../api/auth'
 import { ApiError, setToken } from '../../api/client'
 
+const PRINT_CLIENT_VERSION = '0.1.1'
+const PRINT_CLIENT_UPDATED_AT = '2026-12-26'
 const PRINT_CLIENT_DOWNLOAD_URL =
-  'https://maxlabelmall.oss-cn-wulanchabu.aliyuncs.com/lms/release/LMS-Print-Setup-0.1.1.exe'
+  `https://maxlabelmall.oss-cn-wulanchabu.aliyuncs.com/lms/release/LMS-Print-Setup-${PRINT_CLIENT_VERSION}.exe`
 
 const route = useRoute()
 const router = useRouter()
@@ -85,6 +91,7 @@ h1 { font-size:clamp(28px,3.1vw,44px); line-height:1.5; letter-spacing:-1px; mar
 .print-download span:first-child { display:flex; flex-direction:column; gap:3px; }
 .print-download strong { font-size:14px; font-weight:600; }
 .print-download small { color:#cbddff; font-size:11px; }
+.print-download .print-download-meta { color:#e3edff; }
 .story-footer { color:#b9d0ff; font-size:11px; margin-top:16px; }
 .login-form-area { flex:1; min-width:0; display:flex; flex-direction:column; padding:44px; }
 .login-card { width:100%; max-width:360px; margin:auto; padding:40px 0; }
