@@ -45,6 +45,10 @@ export async function getDefaultSystemPrinter(): Promise<string | null> {
 let printWindow: BrowserWindow | null = null
 let printQueue: Promise<unknown> = Promise.resolve()
 
+export function closePrintWindow(): void {
+  if (printWindow && !printWindow.isDestroyed()) printWindow.destroy()
+}
+
 function sharedPrintWindow(): BrowserWindow {
   if (printWindow && !printWindow.isDestroyed()) return printWindow
   printWindow = new BrowserWindow({
@@ -60,14 +64,27 @@ function sharedPrintWindow(): BrowserWindow {
 function runPrintJob(
   job: ElectronPrintJob,
   win: BrowserWindow,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; uncertain?: boolean }> {
   return new Promise((resolve) => {
+    const contents = win.webContents
     let settled = false
-    const cleanup = () => {
-      win.webContents.removeListener('did-finish-load', onLoaded)
-      win.webContents.removeListener('did-fail-load', onFailed)
+    const onClosed = () => finish({ ok: false, uncertain: true, error: '打印窗口已关闭' })
+    const onCrash = () => {
+      onClosed()
+      if (!win.isDestroyed()) win.destroy()
     }
-    const finish = (result: { ok: boolean; error?: string }) => {
+    const timer = setTimeout(() => {
+      finish({ ok: false, uncertain: true, error: '打印驱动超时，请核对出纸情况' })
+      if (!win.isDestroyed()) win.destroy()
+    }, 30000)
+    const cleanup = () => {
+      clearTimeout(timer)
+      contents.removeListener('render-process-gone', onCrash)
+      win.removeListener('closed', onClosed)
+      contents.removeListener('did-finish-load', onLoaded)
+      contents.removeListener('did-fail-load', onFailed)
+    }
+    const finish = (result: { ok: boolean; error?: string; uncertain?: boolean }) => {
       if (settled) return
       settled = true
       cleanup()
@@ -75,6 +92,13 @@ function runPrintJob(
     }
 
     const onLoaded = () => {
+      try {
+        sendToDriver()
+      } catch {
+        onClosed()
+      }
+    }
+    const sendToDriver = () => {
       win.webContents.print(
         {
           silent: true,
@@ -98,7 +122,9 @@ function runPrintJob(
       finish({ ok: false, error: `页面加载失败（${code}）：${description}` })
     }
 
-    win.webContents.on('did-finish-load', onLoaded)
+    win.once('closed', onClosed)
+    contents.once('render-process-gone', onCrash)
+    win.webContents.once('did-finish-load', onLoaded)
     win.webContents.on('did-fail-load', onFailed)
 
     void win
@@ -111,7 +137,11 @@ function runPrintJob(
 
 export function printHtml(job: ElectronPrintJob): Promise<{ ok: boolean; error?: string }> {
   // 串行化：共用一个窗口，上一张出纸完成后再加载下一张
-  const run = () => runPrintJob(job, sharedPrintWindow())
+  const deadline = Date.now() + 10000
+  const run = async () => {
+    if (Date.now() > deadline) return { ok: false, error: '打印排队超时，未发送至打印机' }
+    return runPrintJob(job, sharedPrintWindow())
+  }
   const next = printQueue.then(run, run)
   printQueue = next.then(
     () => undefined,

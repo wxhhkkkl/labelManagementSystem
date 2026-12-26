@@ -21,3 +21,12 @@ export function formatBeijingTime(value: string): string {
 export function beijingWallTimeToUtc(value: string): string {
   return new Date(HAS_ZONE.test(value) ? value : `${value}+08:00`).toISOString()
 }
+
+/** 看板后端用 <= 比较截止时间，保留数据库的微秒精度。 */
+export function beijingDateRange(range: [string, string] | null) {
+  if (!range) return {}
+  return {
+    created_from: beijingWallTimeToUtc(range[0] + 'T00:00:00'),
+    created_to: beijingWallTimeToUtc(range[1] + 'T23:59:59').replace('.000Z', '.999999Z'),
+  }
+}

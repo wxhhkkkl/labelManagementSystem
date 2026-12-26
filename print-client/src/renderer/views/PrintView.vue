@@ -7,14 +7,14 @@
         <h2>打印配置</h2>
         <div class="config-body">
           <label class="field-label">产品</label>
-          <el-select v-model="productId" placeholder="选择产品" aria-label="选择产品" @change="loadCodes"><el-option v-for="p in products" :key="p.id" :label="p.name" :value="p.id" /></el-select>
+          <el-select v-model="productId" :disabled="busy || hasPending" placeholder="选择产品" aria-label="选择产品" @change="loadCodes"><el-option v-for="p in products" :key="p.id" :label="p.name" :value="p.id" /></el-select>
           <label class="field-label">当前打印机</label>
           <p class="default-printer">{{ printerName || '请到工位状态选择打印机' }}</p>
           <div class="available-codes"><span>当前可打印码</span><strong>{{ total }} <small>个</small></strong></div>
           <label class="field-label">打印数量</label>
-          <el-input-number v-model="quantity" :min="1" :max="Math.max(total, 1)" aria-label="打印数量" />
+          <el-input-number v-model="quantity" :disabled="busy || hasPending" :precision="0" :min="1" :max="Math.max(total, 1)" aria-label="打印数量" />
           <el-button class="start-print" type="primary" :loading="printing" :disabled="!canPrint" @click="doPrint">开始打印</el-button>
-          <p v-if="printing && progress" class="hint">打印进度：{{ progress.done }} / {{ progress.total }}</p>
+          <p v-if="progress" class="hint">已确认打印：{{ progress.done }} / {{ progress.total }}</p>
           <p class="hint">可打印码由本公司全部工位共享。打印失败后可标记并回退。</p>
         </div>
       </section>
@@ -32,7 +32,13 @@
           <h2>本次任务</h2>
           <el-table v-if="task.length" :data="task" size="small" height="100%"><el-table-column prop="code_value" label="码值" min-width="200" /><el-table-column label="结果" width="140"><template #default="{ row }"><el-tag :type="tagType(row)" size="small">{{ tagLabel(row) }}</el-tag></template></el-table-column><el-table-column label="说明" min-width="160"><template #default="{ row }">{{ row.message ?? '—' }}</template></el-table-column></el-table>
           <el-empty v-else :image-size="40" description="尚未发起打印" />
-          <div v-if="hasLocked" class="failure-action"><el-button type="warning" :loading="confirming" @click="doConfirmFailed">标记失败并回退</el-button></div>
+          <div v-if="hasPending && !printing" class="failure-action">
+            <template v-if="uncertain">
+              <el-button :disabled="confirming" @click="retryConfirmation(true)">确认已出纸</el-button>
+              <el-button type="warning" :disabled="confirming" @click="retryConfirmation(false)">未出纸并回退</el-button>
+            </template>
+            <el-button v-else :loading="confirming" @click="retryConfirmation()">重试提交打印结果</el-button>
+          </div>
         </section>
         <TaskView v-if="workstationId" :workstation-id="workstationId" :printer-name="printerName" :service-ok="serviceOk" />
       </div>
@@ -40,31 +46,23 @@
   </div>
 </template>
 <script setup lang="ts">
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 import { ApiError, getBoundWorkstationId, getBoundPrinter, setBoundPrinter, request } from '../api/client'
 import { getMachineBinding, setWorkstationPrinter } from '../api/workstation'
 import {
-  confirmPrint,
   listPrintableCodes,
-  startPrintByQuantity,
-  type ConfirmItem,
   type TemplatePreview as TemplatePreviewData,
 } from '../api/print'
-import { isPrintServiceAlive, getDefaultPrinter, listPrinters, print } from '../api/print-service'
+import { isPrintServiceAlive, getDefaultPrinter, listPrinters } from '../api/print-service'
 import { useHeartbeat } from '../composables/useHeartbeat'
+import { usePrintJob, type TaskRow } from '../composables/usePrintJob'
 import TaskView from './TaskView.vue'
 import TemplatePreview from '../components/TemplatePreview.vue'
 const preview = ref<TemplatePreviewData | null>(null)
 const emit = defineEmits<{ 'template-change': [template: TemplatePreviewData | null] }>()
 watch(preview, value => emit('template-change', value))
-
-interface TaskRow {
-  code_value: string
-  outcome: 'accepted' | 'rejected' | 'printed' | 'rolled_back'
-  message?: string
-}
 
 const workstationId = ref<number | null>(null)
 const boundName = ref<string | null>(null)
@@ -73,24 +71,13 @@ const productId = ref<number | null>(null)
 const printerName = ref<string>('')
 const quantity = ref(1)
 const total = ref(0)
-const task = ref<TaskRow[]>([])
-/** 已预占但尚未确认的码 —— 这些才是"打印中"，可以标记失败回退 */
-const locked = ref<string[]>([])
-/** 每批向服务端取的码数：分批预占/出纸/确认，锁只占用一批的时间，内存也只随一批增长 */
-const CHUNK_SIZE = 50
-/** 结果表只保留最近这些行，避免大批量打印时 DOM 无限增长 */
-const MAX_TASK_ROWS = 200
-const progress = ref<{ done: number; total: number } | null>(null)
-
-const printing = ref(false)
-const confirming = ref(false)
 const serviceOk = ref(false)
 const error = ref<string | null>(null)
-
+const { task, printing, confirming, progress, busy, hasPending, uncertain, start, retry, restore } = usePrintJob()
 const canPrint = computed(
-  () => !!workstationId.value && !!productId.value && !!printerName.value && serviceOk.value && total.value > 0 && !printing.value,
+  () => !!workstationId.value && !!productId.value && !!printerName.value && serviceOk.value &&
+    total.value > 0 && !busy.value && !hasPending.value && Number.isInteger(quantity.value) && quantity.value > 0,
 )
-const hasLocked = computed(() => locked.value.length > 0)
 
 function tagType(row: TaskRow): 'success' | 'danger' | 'warning' | 'info' {
   if (row.outcome === 'printed') return 'success'
@@ -101,7 +88,7 @@ function tagType(row: TaskRow): 'success' | 'danger' | 'warning' | 'info' {
 
 function tagLabel(row: TaskRow): string {
   return {
-    accepted: '已出纸',
+    accepted: '待确认',
     printed: '已打印',
     rejected: '被拒绝',
     rolled_back: '已回退',
@@ -149,138 +136,39 @@ async function loadCodes(): Promise<void> {
   }
 }
 
-function appendTask(rows: TaskRow[]): void {
-  task.value = [...task.value, ...rows].slice(-MAX_TASK_ROWS)
-}
-
 async function doPrint(): Promise<void> {
-  if (!workstationId.value || !productId.value) return
+  if (!canPrint.value || !workstationId.value || !productId.value) return
   error.value = null
-  await refreshServiceStatus()
-  if (!serviceOk.value || !printerName.value) {
-    ElMessage.warning('请到工位状态选择可用打印机，并确认打印服务正常')
-    return
-  }
-  printing.value = true
-  const activePrinter = printerName.value
-  const target = quantity.value
-  let remaining = target
-  progress.value = { done: 0, total: target }
-
   try {
-    while (remaining > 0) {
-      const requested = Math.min(CHUNK_SIZE, remaining)
-      // 1) 预占：服务端从码池取码、置为"打印中"并返回模板
-      const response = await startPrintByQuantity(
-        workstationId.value,
-        productId.value,
-        requested,
-        activePrinter,
-      )
-
-      appendTask([
-        ...response.accepted.map(
-          (a): TaskRow => ({ code_value: a.code_value, outcome: 'accepted' }),
-        ),
-        ...response.rejected.map(
-          (r): TaskRow => ({ code_value: r.code_value, outcome: 'rejected', message: r.message }),
-        ),
-      ])
-      const batchCodes = response.accepted.map((a) => a.code_value)
-      locked.value = [...new Set([...locked.value, ...batchCodes])]
-
-      const received = response.accepted.length + response.rejected.length
-      remaining -= received
-      progress.value = { done: target - Math.max(remaining, 0), total: target }
-
-      if (!response.accepted.length) {
-        if (received === 0) ElMessage.warning('没有可打印的码')
-        break
-      }
-
-      // 2) 出纸：经本地打印服务逐张静默打印
-      const results: ConfirmItem[] = []
-      let succeeded = 0
-      for (const item of response.accepted) {
-        const outcome = await print({
-          doc: item.elements_json,
-          data: item.data,
-          deviceName: activePrinter,
-        })
-        if (outcome.ok) succeeded += 1
-        results.push(
-          outcome.ok
-            ? { code_value: item.code_value, outcome: 'succeeded', printer_name: activePrinter }
-            : {
-                code_value: item.code_value,
-                outcome: 'failed',
-                failure_reason: outcome.error ?? '打印服务报错',
-              },
-        )
-      }
-
-      // 3) 确认本批：成功置"已打印"，失败回退（不计补打）
-      const confirmed = await confirmPrint(workstationId.value, results)
-      // 按码值查表，不能按下标对齐——服务端的 confirmed 顺序与 results 不保证一致
-      const outcomeByCode = new Map(results.map((r) => [r.code_value, r.outcome]))
-      const okSet = new Set(
-        confirmed.confirmed.filter((value) => outcomeByCode.get(value) === 'succeeded'),
-      )
-      const failedSet = new Set(
-        confirmed.confirmed.filter((value) => outcomeByCode.get(value) === 'failed'),
-      )
-
-      task.value = task.value.map((row) => {
-        if (okSet.has(row.code_value)) return { ...row, outcome: 'printed' as const }
-        if (failedSet.has(row.code_value)) {
-          return { ...row, outcome: 'rolled_back' as const, message: '打印失败，已回退' }
-        }
-        return row
-      })
-      const confirmedSet = new Set(confirmed.confirmed)
-      locked.value = locked.value.filter((code) => !confirmedSet.has(code))
-
-      // 确认被拒（例如码已被超时回退）说明这批锁已失效，继续取码只会产生更多无法确认的码
-      if (confirmed.rejected.length) break
-      // 整批都出纸失败通常是打印机异常，继续取码只会把剩余码也打失败
-      if (succeeded === 0) break
-      // 服务端可打印码不足，已全部取出
-      if (received < requested) break
-    }
-
-    await loadCodes()
+    const warning = await start(workstationId.value, productId.value, quantity.value, async () => {
+      await refreshServiceStatus()
+      return serviceOk.value ? printerName.value : ''
+    })
+    if (warning) ElMessage.warning(warning)
   } catch (e) {
-    fail(e, '打印失败')
+    fail(e, '打印中断，请核对出纸情况和本次任务')
   } finally {
-    progress.value = null
-    printing.value = false
+    await loadCodes()
   }
 }
 
-async function doConfirmFailed(): Promise<void> {
-  if (!workstationId.value || !locked.value.length) return
-  confirming.value = true
-  const lockedCodes = locked.value
+async function retryConfirmation(printed?: boolean): Promise<void> {
+  if (busy.value || !hasPending.value) return
+  if (uncertain.value) {
+    const action = printed ? '已出纸，将记录为打印成功' : '未出纸且不在打印队列中，将回退为可打印'
+    try {
+      await ElMessageBox.confirm('请核对码 ' + uncertain.value + ' ' + action + '。是否确认？', '核对打印结果')
+    } catch { return }
+  }
+  error.value = null
   try {
-    const results: ConfirmItem[] = lockedCodes.map((code) => ({
-      code_value: code,
-      outcome: 'failed',
-      failure_reason: '操作员标记打印失败',
-    }))
-    await confirmPrint(workstationId.value, results)
-    const lockedSet = new Set(lockedCodes)
-    task.value = task.value.map((row) =>
-      lockedSet.has(row.code_value)
-        ? { ...row, outcome: 'rolled_back' as const, message: '已标记失败，码已回退' }
-        : row,
-    )
-    locked.value = []
-    await loadCodes()
-    ElMessage.success('已回退，可重新打印')
+    const warning = await retry(printed)
+    if (warning) ElMessage.warning(warning)
+    else ElMessage.success('服务器已确认打印结果')
   } catch (e) {
-    fail(e, '标记失败失败')
+    fail(e, '提交失败，请重试')
   } finally {
-    confirming.value = false
+    await loadCodes()
   }
 }
 
@@ -291,7 +179,7 @@ async function refresh(): Promise<void> {
   if (printing.value || confirming.value) return
   await Promise.all([refreshServiceStatus(), loadCodes()])
 }
-defineExpose({ refresh })
+defineExpose({ refresh, busy })
 
 // 心跳必须持续上报：服务端靠它判断本工位是否在线，
 // 停发超过 30 秒后对该工位的补打就会被拒绝（FR-056）
@@ -306,6 +194,14 @@ onMounted(async () => {
   try {
     const currentBinding = await getMachineBinding()
     boundName.value = currentBinding?.name ?? null
+    if (workstationId.value) {
+      try {
+        const warning = await restore(workstationId.value)
+        if (warning) ElMessage.warning(warning)
+      } catch (e) {
+        fail(e, '恢复上次打印任务失败，请核对待确认结果')
+      }
+    }
     const items = await request<{ id: number; name: string; status: string }[]>('/api/v1/products/options')
     products.value = items.filter(product => product.status === 'active')
     if (productId.value === null && products.value.length === 1) {

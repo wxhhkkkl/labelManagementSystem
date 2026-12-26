@@ -7,7 +7,7 @@
         <span>{{ user.company?.name ?? '未关联企业' }} · {{ boundName || '待绑定工位' }}</span>
       </div>
       <span v-else class="station-identity">请操作员登录</span>
-      <button v-if="user" class="logout-button" @click="logout">退出登录</button>
+      <button v-if="user" class="logout-button" :disabled="printView?.busy" @click="logout">退出登录</button>
     </header>
       <nav class="station-tabs" aria-label="工位导航">
         <button :class="{ active: tab === 'print' }" @click="showPrint">{{ workstationId ? '工位打印' : '操作员登录' }}</button>

@@ -71,6 +71,7 @@ export async function print(
 ): Promise<{ ok: boolean; error?: string }> {
   const html = renderToString(request.doc, request.data)
   const resp = await fetch(`${baseUrl()}/print`, {
+    signal: AbortSignal.timeout(45000),
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Print-Token': token() },
     body: JSON.stringify({
@@ -79,6 +80,7 @@ export async function print(
       pageSize: { width: request.doc.paper_width_mm, height: request.doc.paper_height_mm },
     }),
   })
-  const body = (await resp.json()) as { ok?: boolean; error?: string }
+  const body = (await resp.json()) as { ok?: boolean; error?: string; uncertain?: boolean }
+  if (body.uncertain || typeof body.ok !== 'boolean') throw new Error(body.error || '打印结果未知')
   return { ok: resp.ok && body.ok !== false, error: body.error }
 }

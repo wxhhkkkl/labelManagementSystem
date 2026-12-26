@@ -20,6 +20,7 @@ from app.models.template import Template, TemplateVersion
 from app.services.template_resolver import dynamic_fields_for
 from app.schemas.printing import (
     AcceptedPrintOut,
+    DispatchRequest,
     ConfirmRequest,
     ConfirmResponse,
     PrintableCodeOut,
@@ -100,7 +101,7 @@ def get_code(code_value: str, user: CurrentUser, db: DbSession, workstation_id: 
     return {"code_value": code.code_value, "product_id": code.product_id, "status": code.status}
 
 
-@router.post("/print", response_model=PrintResponse)
+@router.post("/print", response_model=PrintResponse, response_model_exclude_none=True)
 def start_print(
     payload: PrintRequest, user: CurrentUser, db: DbSession, ip: ClientIp
 ) -> PrintResponse:
@@ -109,6 +110,9 @@ def start_print(
     逐码独立处理：部分失败不回滚已接受的部分（FR-049）。
     """
     workstation = _workstation_for(db, user, payload.workstation_id)
+    guarded = payload.protocol_version == 2
+    if workstation.machine_id and not guarded:
+        raise ApiError(ErrorCode.VALIDATION_ERROR, "请升级工位打印软件后再打印")
     if payload.quantity is not None:
         accepted, rejected = printing.preempt_by_quantity(
             db,
@@ -116,6 +120,7 @@ def start_print(
             operator_id=user.id,
             product_id=payload.product_id,
             quantity=payload.quantity,
+            guarded=guarded,
         )
     else:
         accepted, rejected = printing.preempt(
@@ -123,6 +128,7 @@ def start_print(
             workstation=workstation,
             operator_id=user.id,
             code_values=payload.code_values,
+            guarded=guarded,
         )
 
     audit.record(
@@ -142,6 +148,14 @@ def start_print(
         accepted=[AcceptedPrintOut(**vars(item)) for item in accepted],
         rejected=[RejectedPrintOut(**vars(item)) for item in rejected],
     )
+
+
+@router.post("/print/dispatch")
+def dispatch_print(payload: DispatchRequest, user: CurrentUser, db: DbSession) -> dict:
+    station = _workstation_for(db, user, payload.workstation_id)
+    printing.dispatch(db, workstation=station, job_id=payload.job_id, code_value=payload.code_value)
+    db.commit()
+    return {"authorized": True}
 
 
 @router.post("/print/confirm", response_model=ConfirmResponse)

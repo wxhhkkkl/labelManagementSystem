@@ -133,6 +133,7 @@
 ```json
 {
   "workstation_id": 11,
+  "protocol_version": 2,
   "code_values": ["A1B2C3D4", "E5F6G7H8"],
   "printer_name": "Zebra ZD421"
 }
@@ -147,6 +148,7 @@
 ```json
 {
   "workstation_id": 11,
+  "protocol_version": 2,
   "product_id": 3,
   "quantity": 50,
   "printer_name": "Zebra ZD421"
@@ -160,6 +162,7 @@
   "accepted": [
     {
       "code_value": "A1B2C3D4",
+      "job_id": "a123456789abcdef0123456789abcdef",
       "template_version_id": 88,
       "elements_json": { "paper_width_mm": 60, "paper_height_mm": 40, "elements": [] },
       "data": { "product_name": "500ml 矿泉水", "company_name": "华东分公司", "code_value": "A1B2C3D4", "batch_no": "ALL20261012003" }
@@ -177,6 +180,13 @@
 - `template_version_id` 由服务端按分配单携带的版本确定，**工位端 MUST NOT 自行选择模板**（FR-036）。
 - 响应中的 `elements_json` 与 `data` 供工位端渲染；渲染规则两端共享（R6）。
 
+### POST /api/v1/workstation/print/dispatch
+
+绑定机器的工位使用 protocol_version=2。每批的 job_id 由服务端生成，每张送印前提交
+workstation_id、job_id、code_value。仅在收到 authorized=true 后送印一次。
+派发时续期同批仍有效的预占。失效、重复派发或任务不匹配返回 409，客户端停止送印。
+请求超时不得重发打印指令。未提交驱动的码按失败确认。
+
 ### POST /api/v1/workstation/print/confirm
 
 **用途**：确认打印结果，`printing` → `printed` 或回退 `allocated`（FR-045 / FR-046）。
@@ -187,8 +197,8 @@
 {
   "workstation_id": 11,
   "results": [
-    { "code_value": "A1B2C3D4", "outcome": "succeeded", "printer_name": "Zebra ZD421" },
-    { "code_value": "E5F6G7H8", "outcome": "failed", "failure_reason": "打印机缺纸" }
+    { "job_id": "a123456789abcdef0123456789abcdef", "code_value": "A1B2C3D4", "outcome": "succeeded", "printer_name": "Zebra ZD421" },
+    { "job_id": "a123456789abcdef0123456789abcdef", "code_value": "E5F6G7H8", "outcome": "failed", "failure_reason": "打印机缺纸" }
   ]
 }
 ```
@@ -197,19 +207,21 @@
   写 `PrintLog(print_type='first', result='succeeded')`（FR-050）。
 - `outcome='failed'` → 码回退 `allocated`，清 `locked_*`，写 `PrintLog(result='failed')`；
   **MUST NOT 增加补打次数**（FR-046）。
-- 服务端 MUST 校验确认请求来自持有锁的同一工位，否则 `409 CODE_LOCKED`。
+- 服务端 MUST 校验确认请求来自持有锁的同一工位，任务编号也必须匹配。逐码拒绝见 rejected 数组。同一任务重复提交相同结果不重复计数。
 
 ---
 
-## 超时回退（服务端行为，非接口）
+## 超时与升级
 
-码处于 `printing` 超过阈值（默认 400 秒，可配置 `PRINT_LOCK_TIMEOUT_SECONDS`）仍未收到确认时，
-由服务端定时任务将其回退为 `allocated`，清 `locked_*`，写
-`PrintLog(result='timeout_reverted')` 与 `CodeEvent(event_type='timeout_reverted')`（FR-047 / FR-048）。
+默认 400 秒后只回收未派发的预占。已派发的码保留至确认，避免设备断网后重复出纸。
+同一电脑、同一 Windows 用户登录原工位后，自动重试保存的回执。若驱动超时或中途关机，
+先检查纸张与系统打印队列，再选择已出纸或未出纸。恢复时不重新发送标签。
+待核对期间保留本机应用数据，不要解绑、清除用户目录或更换电脑。
+如本机数据丢失，已派发码仍保持锁定，需管理员核实纸张和记录后处理。
 
-**已知风险（spec 假设，需在测试中显式覆盖）**：若本地打印服务实际已出纸但确认回执丢失，
-回退后该码可被再次打印，会造成重复出纸。该情形 MUST 在 `PrintLog` 中留下
-`timeout_reverted` 记录，供审计核查。
+升级前暂停取码并处理完旧任务，停止旧后台和扫描进程，在 backend 下执行
+`alembic upgrade head` 至 0007，再启动新版后台并同步更新所有打印端。
+旧打印端无法从已绑定工位发起新版首次打印。回滚前必须清空待确认任务。
 
 ---
 
@@ -221,11 +233,13 @@
 
 正常打印 ──→ GET  /workstation/codes            （按产品查可打印码）
          └─→ POST /workstation/print            （预占 → printing）
+         └─→ POST /workstation/print/dispatch   （每张授权并续期）
          └─→ [本地打印服务出纸]
          └─→ POST /workstation/print/confirm    （printed 或回退 allocated）
 
 补打     ──→ （管理员在后台发起，见 admin-api）
          └─→ GET  /workstation/tasks            （本工位领到任务）
+         └─→ POST /workstation/print/dispatch   （每张授权并续期）
          └─→ [本地打印服务出纸]
          └─→ POST /workstation/tasks/{id}/result
 ```

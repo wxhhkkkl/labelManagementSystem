@@ -466,3 +466,42 @@ class TestQuantityPreempt:
             },
         )
         assert resp.status_code == 422
+
+def test_guarded_print_recovery(client, db, operator, workstation, printable):
+    from datetime import timedelta
+    from app.models.base import utcnow
+    from app.services.printing import sweep_expired
+
+    def post(path, **data):
+        return client.post("/api/v1/workstation/print" + path, headers=auth_header(operator),
+                           json={"workstation_id": workstation.id, **data})
+
+    def reserve(values):
+        return post("", protocol_version=2, code_values=values).json()["accepted"][0]["job_id"]
+
+    def confirm(job, outcome):
+        return post("/confirm", results=[dict(code_value="K001", job_id=job, outcome=outcome)]).json()
+
+    first = reserve(printable)
+    rows = db.scalars(select(Code).where(Code.code_value.in_(printable)).order_by(Code.code_value)).all()
+    rows[1].locked_at = utcnow() - timedelta(seconds=100)
+    rows[2].locked_at = utcnow() - timedelta(seconds=500)
+    db.flush()
+    assert post("/dispatch", job_id=first, code_value="K001").status_code == 200
+    assert rows[1].locked_at > utcnow() - timedelta(seconds=10)
+    assert post("/dispatch", job_id=first, code_value="K001").status_code == 409
+    assert post("/dispatch", job_id=first, code_value="K003").status_code == 409
+    rows[0].locked_at = utcnow() - timedelta(seconds=500)
+    db.flush()
+    assert sweep_expired(db, timeout_seconds=400) == 1
+    assert rows[0].status == "printing"
+    assert confirm(first, "failed")["confirmed"] == ["K001"]
+    second = reserve(["K001"])
+    assert second != first
+    assert post("/dispatch", job_id=second, code_value="K001").status_code == 200
+    assert confirm(first, "failed")["rejected"]
+    assert confirm(None, "failed")["rejected"]
+    for _ in range(2):
+        assert confirm(second, "succeeded")["confirmed"] == ["K001"]
+    assert rows[0].print_count == 1
+    assert confirm(second, "failed")["rejected"]

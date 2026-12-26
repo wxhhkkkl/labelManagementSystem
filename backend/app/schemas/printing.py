@@ -20,6 +20,7 @@ class PrintableCodePage(BaseModel):
 
 
 class PrintRequest(BaseModel):
+    protocol_version: int = 1
     workstation_id: int
     # 两种取码方式二选一：指定码值（扫码/精确打印）或按产品取数量（工位批量打印）
     code_values: list[str] | None = None
@@ -43,6 +44,7 @@ class PrintRequest(BaseModel):
 
 
 class AcceptedPrintOut(BaseModel):
+    job_id: str | None = None
     code_value: str
     template_version_id: int
     elements_json: dict
@@ -60,7 +62,14 @@ class PrintResponse(BaseModel):
     rejected: list[RejectedPrintOut]
 
 
+class DispatchRequest(BaseModel):
+    workstation_id: int
+    job_id: str = Field(pattern="^[a-f0-9]{32}$")
+    code_value: str = Field(min_length=1, max_length=100)
+
+
 class ConfirmItem(BaseModel):
+    job_id: str | None = Field(default=None, pattern="^[a-f0-9]{32}$")
     code_value: str
     outcome: str = Field(pattern="^(succeeded|failed)$")
     printer_name: str | None = Field(default=None, max_length=255)

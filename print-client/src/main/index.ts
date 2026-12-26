@@ -16,7 +16,7 @@ import { isPrinterSupportUrl } from '../printerSupport'
 import { join } from 'node:path'
 import { loadMachineIdentity } from './machineIdentity'
 
-import { listSystemPrinters, getDefaultSystemPrinter, printHtml } from './print'
+import { listSystemPrinters, getDefaultSystemPrinter, printHtml, closePrintWindow } from './print'
 import { PrintService } from '../print-service/server'
 
 const isDev = !!process.env.ELECTRON_RENDERER_URL
@@ -56,6 +56,11 @@ function createWindow(): BrowserWindow {
     void win.loadFile(join(__dirname, '../renderer/index.html'))
   }
 
+  win.once('closed', () => {
+    mainWindow = null
+    closePrintWindow()
+    if (process.platform !== 'darwin') app.quit()
+  })
   return win
 }
 

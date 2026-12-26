@@ -47,6 +47,10 @@ class Code(PkMixin, TimestampMixin, Base):
     locked_workstation_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("workstation.id")
     )
+    # 每次预占独立编号。已派发的码保留至明确确认，终态保留最近回执以支持幂等重试。
+    print_job_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    print_job_station: Mapped[int | None] = mapped_column(BigInteger)
+    print_job_state: Mapped[str | None] = mapped_column(String(16))
     # 补打派发目标（FR-055）
     last_printed_workstation_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("workstation.id")

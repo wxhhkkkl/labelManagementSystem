@@ -11,6 +11,7 @@
 """
 
 import logging
+from uuid import uuid4
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -35,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class AcceptedPrint:
+    job_id: str | None
     code_value: str
     template_version_id: int
     elements_json: dict
@@ -110,6 +112,7 @@ def preempt(
     workstation: Workstation,
     operator_id: int,
     code_values: list[str],
+    guarded: bool = False,
 ) -> tuple[list[AcceptedPrint], list[RejectedPrint]]:
     """打印预占：`allocated` -> `printing`（FR-041 / FR-042）。
 
@@ -117,6 +120,7 @@ def preempt(
     """
     _assert_workstation_usable(db, workstation)
 
+    job_id = uuid4().hex if guarded else None
     print_day = business_date()
     if code_values:
         documents = db.scalars(
@@ -158,6 +162,9 @@ def preempt(
                 payload = template_resolver.resolve_for_code(db, code, print_day=print_day)
 
                 code.status = target
+                code.print_job_id = job_id
+                code.print_job_station = workstation.id if guarded else None
+                code.print_job_state = "reserved" if guarded else None
                 code.locked_at = utcnow()
                 code.locked_workstation_id = workstation.id
                 db.add(
@@ -174,6 +181,7 @@ def preempt(
 
             accepted.append(
                 AcceptedPrint(
+                    job_id=job_id,
                     code_value=value,
                     template_version_id=payload.template_version_id,
                     elements_json=payload.elements_json,
@@ -193,6 +201,7 @@ def preempt_by_quantity(
     operator_id: int,
     product_id: int,
     quantity: int,
+    guarded: bool = False,
 ) -> tuple[list[AcceptedPrint], list[RejectedPrint]]:
     """按数量从本公司可打印池中取码并预占（工位端批量打印）。
 
@@ -218,8 +227,32 @@ def preempt_by_quantity(
     if not values:
         return [], []
     return preempt(
-        db, workstation=workstation, operator_id=operator_id, code_values=values
+        db, workstation=workstation, operator_id=operator_id, code_values=values, guarded=guarded
     )
+
+
+def dispatch(db: Session, *, workstation: Workstation, job_id: str, code_value: str) -> None:
+    """逐张授权，续期同批尚未派发的码。重复派发和过期锁一律拒绝。"""
+    _assert_workstation_usable(db, workstation)
+    rows = list(db.scalars(
+        select(Code).where(
+            Code.print_job_id == job_id,
+            Code.status == "printing",
+            Code.locked_workstation_id == workstation.id,
+            Code.company_id == workstation.company_id,
+            Code.print_job_state == "reserved",
+        ).order_by(Code.id).with_for_update().execution_options(populate_existing=True)
+    ))
+    now = utcnow()
+    threshold = now - timedelta(seconds=get_settings().print_lock_timeout_seconds)
+    current = next((c for c in rows if c.code_value == code_value), None)
+    if current is None or not current.locked_at or current.locked_at <= threshold:
+        raise ApiError(ErrorCode.CODE_LOCKED, "打印锁失效或该码已派发，停止打印")
+    for code in rows:
+        if code.locked_at and code.locked_at > threshold:
+            code.locked_at = now
+    current.print_job_state = "dispatched"
+    db.flush()
 
 
 def _reprint_operator(db: Session, code_id: int) -> int | None:
@@ -267,6 +300,14 @@ def confirm(
                 if code is None:
                     raise ApiError(ErrorCode.NOT_FOUND, "码不存在")
 
+                job_id = item.get("job_id")
+                if code.print_job_id != job_id or (job_id and code.print_job_station != workstation.id):
+                    raise ApiError(ErrorCode.CODE_LOCKED, "打印任务不匹配，原回执已失效")
+                if job_id and code.print_job_state == outcome:
+                    done.append(value)
+                    continue
+                if job_id and outcome == "succeeded" and code.print_job_state != "dispatched":
+                    raise ApiError(ErrorCode.CODE_LOCKED, "该码没有获得本次打印授权")
                 # 只有持有该码锁的工位才能确认——否则别的工位能替它"确认成功"
                 if code.status != "printing" or code.locked_workstation_id != workstation.id:
                     raise ApiError(ErrorCode.CODE_LOCKED, "该码未被本工位锁定，无法确认")
@@ -323,6 +364,8 @@ def confirm(
                     )
                 )
 
+                if job_id:
+                    code.print_job_state = outcome
                 code.locked_at = None
                 code.locked_workstation_id = None
 
@@ -350,11 +393,9 @@ def _current_template_version(db: Session, code: Code) -> int:
 
 
 def sweep_expired(db: Session, *, timeout_seconds: int | None = None) -> int:
-    """把超时未确认的 `printing` 码回退为 `allocated`（FR-047 / FR-048）。
+    """回收未派发的过期预占及旧版锁，记录 timeout_reverted。
 
-    回退后码可再次正常打印，且**不计补打次数**。
-    已知风险（spec 已接受）：若打印机实际已出纸而回执丢失，回退会导致重复出纸；
-    因此这里 MUST 写下 timeout_reverted 记录，让该情形事后可审计。
+    新协议已派发的码可能已出纸，等待原任务确认，不能自动放回码池。
     """
     seconds = timeout_seconds or get_settings().print_lock_timeout_seconds
     threshold = utcnow() - timedelta(seconds=seconds)
@@ -362,7 +403,11 @@ def sweep_expired(db: Session, *, timeout_seconds: int | None = None) -> int:
     codes = list(
         db.execute(
             select(Code)
-            .where(Code.status == "printing", Code.locked_at.is_not(None), Code.locked_at < threshold)
+            .where(
+                Code.status == "printing", Code.locked_at.is_not(None), Code.locked_at < threshold,
+                # 可能已出纸的任务只能由对应回执或人工核对结束。
+                Code.print_job_state.is_distinct_from("dispatched"),
+            )
             .with_for_update(skip_locked=True)
         ).scalars()
     )
@@ -371,6 +416,8 @@ def sweep_expired(db: Session, *, timeout_seconds: int | None = None) -> int:
     for code in codes:
         workstation_id = code.locked_workstation_id
         from_status = code.status
+        if code.print_job_id:
+            code.print_job_state = "expired"
         code.status = "allocated"
         code.locked_at = None
         code.locked_workstation_id = None
