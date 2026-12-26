@@ -15,7 +15,7 @@ from app.services import printing
 
 logger = logging.getLogger(__name__)
 
-# 扫描周期：比起 5 分钟的默认超时，1 分钟一轮足够及时且开销可忽略
+# 扫描周期：比起 400 秒的默认超时，1 分钟一轮足够及时且开销可忽略
 SCAN_INTERVAL_SECONDS = 60
 
 _stop = threading.Event()

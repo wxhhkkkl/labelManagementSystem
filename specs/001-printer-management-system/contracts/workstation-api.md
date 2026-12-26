@@ -138,6 +138,21 @@
 }
 ```
 
+按数量取码（工位端批量打印）：`code_values` 与 `product_id`/`quantity` 二选一。
+服务端从本公司（该产品）`allocated` 池中按码值顺序原子取最多 `quantity` 个码
+（`FOR UPDATE SKIP LOCKED`，并发工位不会拿到同一个码）；池中不足时返回实际可用的数量。
+单次 `quantity` 上限 200；大批量由工位端分批预占、出纸、确认，避免一次响应和一次
+预占持有过多锁与内存。
+
+```json
+{
+  "workstation_id": 11,
+  "product_id": 3,
+  "quantity": 50,
+  "printer_name": "Zebra ZD421"
+}
+```
+
 **响应 200**
 
 ```json
@@ -188,7 +203,7 @@
 
 ## 超时回退（服务端行为，非接口）
 
-码处于 `printing` 超过阈值（默认 5 分钟，可配置 `PRINT_LOCK_TIMEOUT_SECONDS`）仍未收到确认时，
+码处于 `printing` 超过阈值（默认 400 秒，可配置 `PRINT_LOCK_TIMEOUT_SECONDS`）仍未收到确认时，
 由服务端定时任务将其回退为 `allocated`，清 `locked_*`，写
 `PrintLog(result='timeout_reverted')` 与 `CodeEvent(event_type='timeout_reverted')`（FR-047 / FR-048）。
 

@@ -114,7 +114,7 @@ cd admin-web && npm run test:e2e
 ### 场景 6：超时回退与重复出纸风险（FR-047 / FR-048）
 
 1. 发起打印（码进入 `printing`）后，**在工位端不做任何确认**（模拟回执丢失或进程崩溃）。
-2. 等待超过配置的超时阈值（默认 5 分钟；测试时可将 `PRINT_LOCK_TIMEOUT_SECONDS` 调至 10 秒）。
+2. 等待超过配置的超时阈值（默认 400 秒；测试时可将 `PRINT_LOCK_TIMEOUT_SECONDS` 调至 10 秒）。
 3. **预期**：码自动回退为 `allocated`；`PrintLog` 生成 `result='timeout_reverted'`；
    `reprint_count` **不变**（不计补打）。
 4. 该码可被再次打印。

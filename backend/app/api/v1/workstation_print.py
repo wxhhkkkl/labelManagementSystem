@@ -109,12 +109,21 @@ def start_print(
     逐码独立处理：部分失败不回滚已接受的部分（FR-049）。
     """
     workstation = _workstation_for(db, user, payload.workstation_id)
-    accepted, rejected = printing.preempt(
-        db,
-        workstation=workstation,
-        operator_id=user.id,
-        code_values=payload.code_values,
-    )
+    if payload.quantity is not None:
+        accepted, rejected = printing.preempt_by_quantity(
+            db,
+            workstation=workstation,
+            operator_id=user.id,
+            product_id=payload.product_id,
+            quantity=payload.quantity,
+        )
+    else:
+        accepted, rejected = printing.preempt(
+            db,
+            workstation=workstation,
+            operator_id=user.id,
+            code_values=payload.code_values,
+        )
 
     audit.record(
         db,

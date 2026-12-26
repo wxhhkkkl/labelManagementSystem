@@ -186,6 +186,42 @@ def preempt(
     return accepted, rejected
 
 
+def preempt_by_quantity(
+    db: Session,
+    *,
+    workstation: Workstation,
+    operator_id: int,
+    product_id: int,
+    quantity: int,
+) -> tuple[list[AcceptedPrint], list[RejectedPrint]]:
+    """按数量从本公司可打印池中取码并预占（工位端批量打印）。
+
+    候选码的选择与预占在同一事务内完成；`SKIP LOCKED` 保证并发工位拿到的码
+    互不重叠，而不是一方等锁超时。池中不足时返回实际可用的数量。
+    """
+    _assert_workstation_usable(db, workstation)
+    # 与 preempt() 保持一致的加锁顺序：先锁当日计数器再锁码，避免交叉死锁。
+    lock_daily_counter(db, business_date())
+    values = list(
+        db.execute(
+            select(Code.code_value)
+            .where(
+                Code.company_id == workstation.company_id,
+                Code.product_id == product_id,
+                Code.status == "allocated",
+            )
+            .order_by(Code.code_value)
+            .limit(quantity)
+            .with_for_update(skip_locked=True)
+        ).scalars()
+    )
+    if not values:
+        return [], []
+    return preempt(
+        db, workstation=workstation, operator_id=operator_id, code_values=values
+    )
+
+
 def _reprint_operator(db: Session, code_id: int) -> int | None:
     """找出最近一次开始打印该码的操作员。
 

@@ -51,7 +51,7 @@ class TestOverdueLocksAreReverted:
         printing.preempt(
             db, workstation=workstation, operator_id=operator.id, code_values=["T001"]
         )
-        _age_lock(db, "T001", 3600)  # 远超默认 300 秒
+        _age_lock(db, "T001", 3600)  # 远超默认 400 秒
 
         reverted = printing.sweep_expired(db)
 

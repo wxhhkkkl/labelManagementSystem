@@ -163,7 +163,7 @@ UNIQUE(workstation_id, user_id)。对应 FR-005。一个工位可绑多名操作
 | allocated | 打印（预占） | printing | 工位操作员 | 同事务内串行化，写 locked_at |
 | printing | 确认成功 | printed | 系统/操作员 | print_count+1，写 last_printed_workstation_id |
 | printing | 标记失败 | allocated | 工位操作员 | 清 locked_* |
-| printing | 超时未确认 | allocated | 系统 | 阈值可配置，默认 5 分钟；清 locked_*；不计补打 |
+| printing | 超时未确认 | allocated | 系统 | 阈值可配置，默认 400 秒；清 locked_*；不计补打 |
 | printed | 补打 | printed | 总部/子公司管理员 | reprint_count+1；不改变产品与归属 |
 | unallocated / allocated / printed | 作废 | voided | 总部/子公司管理员 | 必填原因 |
 | allocated | 回收 | unallocated | 总部管理员 | 清 company_id、current_allocation_order_id |

@@ -355,3 +355,114 @@ class TestCurrentTemplate:
             headers=auth_header(operator),
         )
         assert response.status_code == 403
+
+
+class TestQuantityPreempt:
+    """按数量取码：服务端从本公司码池原子取指定数量，供工位端分批打印。"""
+
+    def test_takes_requested_quantity_from_pool(
+        self, client, db: Session, operator, workstation, product, printable, template_version
+    ):
+        resp = client.post(
+            "/api/v1/workstation/print",
+            headers=auth_header(operator),
+            json={
+                "workstation_id": workstation.id,
+                "product_id": product.id,
+                "quantity": 2,
+                "printer_name": "Zebra ZD421",
+            },
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert len(body["accepted"]) == 2
+        assert body["rejected"] == []
+        picked = {item["code_value"] for item in body["accepted"]}
+        assert picked <= set(printable)
+        for item in body["accepted"]:
+            assert item["template_version_id"] == template_version.id
+            assert item["data"]["code_value"] == item["code_value"]
+            assert "paper_width_mm" in item["elements_json"]
+
+        rows = db.execute(select(Code).where(Code.code_value.in_(picked))).scalars().all()
+        assert all(row.status == "printing" for row in rows)
+        assert all(row.locked_workstation_id == workstation.id for row in rows)
+
+    def test_quantity_larger_than_pool_returns_all_available(
+        self, client, operator, workstation, product, printable
+    ):
+        resp = client.post(
+            "/api/v1/workstation/print",
+            headers=auth_header(operator),
+            json={
+                "workstation_id": workstation.id,
+                "product_id": product.id,
+                "quantity": 10,
+            },
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert {item["code_value"] for item in body["accepted"]} == set(printable)
+        assert body["rejected"] == []
+
+    def test_next_call_picks_remaining_codes_after_confirm(
+        self, client, operator, workstation, product, printable
+    ):
+        first = client.post(
+            "/api/v1/workstation/print",
+            headers=auth_header(operator),
+            json={"workstation_id": workstation.id, "product_id": product.id, "quantity": 2},
+        ).json()
+        first_codes = [item["code_value"] for item in first["accepted"]]
+        client.post(
+            "/api/v1/workstation/print/confirm",
+            headers=auth_header(operator),
+            json={
+                "workstation_id": workstation.id,
+                "results": [{"code_value": value, "outcome": "succeeded"} for value in first_codes],
+            },
+        )
+
+        second = client.post(
+            "/api/v1/workstation/print",
+            headers=auth_header(operator),
+            json={"workstation_id": workstation.id, "product_id": product.id, "quantity": 2},
+        ).json()
+        second_codes = {item["code_value"] for item in second["accepted"]}
+        assert len(second_codes) == 1
+        assert second_codes == set(printable) - set(first_codes)
+
+    def test_mixing_code_values_and_quantity_is_422(
+        self, client, operator, workstation, product, printable
+    ):
+        resp = client.post(
+            "/api/v1/workstation/print",
+            headers=auth_header(operator),
+            json={
+                "workstation_id": workstation.id,
+                "code_values": ["K001"],
+                "product_id": product.id,
+                "quantity": 1,
+            },
+        )
+        assert resp.status_code == 422
+
+    def test_quantity_without_product_id_is_422(self, client, operator, workstation):
+        resp = client.post(
+            "/api/v1/workstation/print",
+            headers=auth_header(operator),
+            json={"workstation_id": workstation.id, "quantity": 1},
+        )
+        assert resp.status_code == 422
+
+    def test_quantity_upper_bound_enforced(self, client, operator, workstation, product):
+        resp = client.post(
+            "/api/v1/workstation/print",
+            headers=auth_header(operator),
+            json={
+                "workstation_id": workstation.id,
+                "product_id": product.id,
+                "quantity": 201,
+            },
+        )
+        assert resp.status_code == 422

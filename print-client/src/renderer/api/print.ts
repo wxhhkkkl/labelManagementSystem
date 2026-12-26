@@ -77,6 +77,23 @@ export const startPrint = (
     },
   })
 
+/** 按数量预占：由服务端从本公司可打印池取码，避免工位端先拉全量列表。 */
+export const startPrintByQuantity = (
+  workstationId: number,
+  productId: number,
+  quantity: number,
+  printerName?: string,
+) =>
+  request<PrintResponse>('/api/v1/workstation/print', {
+    method: 'POST',
+    json: {
+      workstation_id: workstationId,
+      product_id: productId,
+      quantity,
+      printer_name: printerName ?? null,
+    },
+  })
+
 export const confirmPrint = (workstationId: number, results: ConfirmItem[]) =>
   request<ConfirmResponse>('/api/v1/workstation/print/confirm', {
     method: 'POST',

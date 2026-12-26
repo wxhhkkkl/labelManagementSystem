@@ -1,6 +1,10 @@
 """工位端打印接口的请求/响应模型（contracts/workstation-api.md）。"""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+# 单次按数量取码的上限。工位端会分批请求，这里限制的是每批大小，
+# 避免一次响应把成百上千份模板拷贝塞进内存。
+MAX_PRINT_QUANTITY = 200
 
 
 class PrintableCodeOut(BaseModel):
@@ -17,8 +21,25 @@ class PrintableCodePage(BaseModel):
 
 class PrintRequest(BaseModel):
     workstation_id: int
-    code_values: list[str] = Field(min_length=1)
+    # 两种取码方式二选一：指定码值（扫码/精确打印）或按产品取数量（工位批量打印）
+    code_values: list[str] | None = None
+    product_id: int | None = None
+    quantity: int | None = Field(default=None, ge=1, le=MAX_PRINT_QUANTITY)
     printer_name: str | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def _check_mode(self) -> "PrintRequest":
+        by_codes = self.code_values is not None
+        by_quantity = self.quantity is not None or self.product_id is not None
+        if by_codes and by_quantity:
+            raise ValueError("code_values 与 product_id/quantity 只能二选一")
+        if by_codes:
+            if not self.code_values:
+                raise ValueError("code_values 不能为空")
+            return self
+        if self.product_id is None or self.quantity is None:
+            raise ValueError("需提供 code_values，或同时提供 product_id 与 quantity")
+        return self
 
 
 class AcceptedPrintOut(BaseModel):

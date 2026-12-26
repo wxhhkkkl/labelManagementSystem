@@ -222,7 +222,7 @@ description: "打印管理系统实施任务清单"
 - [X] T089 [US4] 实现打印预占接口 `POST /api/v1/workstation/print`：事务内将码由 `allocated` 置 `printing` 并写 `locked_at`/`locked_workstation_id`；逐码独立处理，部分失败不回滚已接受部分（FR-041、FR-042、FR-049）
 - [X] T090 [US4] 实现打印确认接口 `POST /api/v1/workstation/print/confirm`：按 `outcome` 走状态机，写 `PrintLog` 与 `CodeEvent`（FR-050）
 - [X] T091 [US4] 实现模板版本解析 `backend/app/services/template_resolver.py`：按分配单携带的版本取 `elements_json`，填充动态字段 `product_name`/`company_name`/`code_value`/`batch_no`（`batch_no` 取分配单 `order_no`，FR-037）
-- [X] T092 [US4] 实现打印锁超时扫描 `backend/app/tasks/lock_timeout_sweeper.py`：阈值可配置 `PRINT_LOCK_TIMEOUT_SECONDS`，默认 300 秒；超时将 `printing` 回退 `allocated`，写 `PrintLog(result='timeout_reverted')` 与 `CodeEvent(timeout_reverted)`，**不计补打**（FR-047、FR-048）
+- [X] T092 [US4] 实现打印锁超时扫描 `backend/app/tasks/lock_timeout_sweeper.py`：阈值可配置 `PRINT_LOCK_TIMEOUT_SECONDS`，默认 400 秒；超时将 `printing` 回退 `allocated`，写 `PrintLog(result='timeout_reverted')` 与 `CodeEvent(timeout_reverted)`，**不计补打**（FR-047、FR-048）
 - [X] T093 [P] [US4] 工位软件：模板渲染器 `print-client/src/print-render/renderer.ts`，严格实现 `contracts/template-rendering.md`（换算基准、`scaleFactor` 固定 100%、元素裁剪、未知类型抛错、字体回退）
 - [X] T094 [P] [US4] 工位软件：本地打印服务 `print-client/src/print-service/server.ts`，监听 `127.0.0.1` 回环 HTTP，提供打印与状态端点（FR-041）
 - [X] T095 [US4] 工位软件：静默打印通道 `print-client/src/main/print.ts`，使用 `webContents.print({ silent: true, deviceName, pageSize })`，`pageSize` 取模板毫米尺寸（research R5）

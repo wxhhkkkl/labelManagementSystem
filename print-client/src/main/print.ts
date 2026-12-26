@@ -41,22 +41,40 @@ export async function getDefaultSystemPrinter(): Promise<string | null> {
   } finally { probe.destroy() }
 }
 
-export function printHtml(job: ElectronPrintJob): Promise<{ ok: boolean; error?: string }> {
-  return new Promise((resolve) => {
-    const win = new BrowserWindow({
-      show: false,
-      webPreferences: { sandbox: true, offscreen: true },
-    })
+/** 复用同一个隐藏窗口：每张标签新建/销毁 BrowserWindow 会反复创建渲染进程，大批量打印时资源会堆积。 */
+let printWindow: BrowserWindow | null = null
+let printQueue: Promise<unknown> = Promise.resolve()
 
+function sharedPrintWindow(): BrowserWindow {
+  if (printWindow && !printWindow.isDestroyed()) return printWindow
+  printWindow = new BrowserWindow({
+    show: false,
+    webPreferences: { sandbox: true, offscreen: true },
+  })
+  printWindow.on('closed', () => {
+    printWindow = null
+  })
+  return printWindow
+}
+
+function runPrintJob(
+  job: ElectronPrintJob,
+  win: BrowserWindow,
+): Promise<{ ok: boolean; error?: string }> {
+  return new Promise((resolve) => {
     let settled = false
+    const cleanup = () => {
+      win.webContents.removeListener('did-finish-load', onLoaded)
+      win.webContents.removeListener('did-fail-load', onFailed)
+    }
     const finish = (result: { ok: boolean; error?: string }) => {
       if (settled) return
       settled = true
-      win.destroy()
+      cleanup()
       resolve(result)
     }
 
-    win.webContents.once('did-finish-load', () => {
+    const onLoaded = () => {
       win.webContents.print(
         {
           silent: true,
@@ -74,14 +92,30 @@ export function printHtml(job: ElectronPrintJob): Promise<{ ok: boolean; error?:
           finish(success ? { ok: true } : { ok: false, error: failureReason })
         },
       )
-    })
+    }
 
-    win.webContents.once('did-fail-load', (_e, code, description) => {
+    const onFailed = (_e: unknown, code: number, description: string) => {
       finish({ ok: false, error: `页面加载失败（${code}）：${description}` })
-    })
+    }
 
-    void win.loadURL(
-      `data:text/html;charset=utf-8,${encodeURIComponent(job.html)}`,
-    )
+    win.webContents.on('did-finish-load', onLoaded)
+    win.webContents.on('did-fail-load', onFailed)
+
+    void win
+      .loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(job.html)}`)
+      .catch((error: unknown) => {
+        finish({ ok: false, error: error instanceof Error ? error.message : String(error) })
+      })
   })
+}
+
+export function printHtml(job: ElectronPrintJob): Promise<{ ok: boolean; error?: string }> {
+  // 串行化：共用一个窗口，上一张出纸完成后再加载下一张
+  const run = () => runPrintJob(job, sharedPrintWindow())
+  const next = printQueue.then(run, run)
+  printQueue = next.then(
+    () => undefined,
+    () => undefined,
+  )
+  return next
 }

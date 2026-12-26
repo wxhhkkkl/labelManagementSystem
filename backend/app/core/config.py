@@ -51,7 +51,7 @@ class Settings(BaseSettings):
     refresh_token_seconds: int = 7 * 24 * 60 * 60  # 7 天
 
     # ---- 打印锁超时（FR-047）----
-    print_lock_timeout_seconds: int = 300
+    print_lock_timeout_seconds: int = 400
 
     # ---- 工位心跳与离线判定（research.md R1）----
     heartbeat_interval_seconds: int = 5
